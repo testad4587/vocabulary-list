@@ -341,18 +341,24 @@ function answer(good){
 }
 
 /* ---------- 퀴즈 ---------- */
-var Q={n:10,f:'all',qs:[],i:0,score:0,wrong:[],picked:null,opts:[]};
+var Q={mode:'recall',n:10,f:'all',qs:[],i:0,score:0,wrong:[],picked:null,opts:[],shown:false,active:false};
 function quizSetup(){
-  var el=$('quizBody');
+  var el=$('quizBody'); Q.active=false;
+  if(!all().length){el.innerHTML='<div class="panel muted">단어가 없습니다. <b>단어장</b> 탭에서 추가해 주세요.</div>';return}
   var meanings={}; all().forEach(function(x){meanings[x.m]=1});
-  if(Object.keys(meanings).length<4){el.innerHTML='<div class="panel muted">퀴즈는 단어가 4개 이상 있어야 볼 수 있습니다.</div>';return}
+  var canChoice=Object.keys(meanings).length>=4;
+  if(!canChoice) Q.mode='recall';
   el.innerHTML='<div class="panel">'+
-    '<h2>4지선다 퀴즈</h2><p class="small muted" style="margin-top:-6px">영단어를 보고 알맞은 뜻을 고릅니다.</p>'+
+    '<h2>퀴즈</h2><p class="small muted" style="margin-top:-6px">'+(Q.mode==='recall'?'랜덤으로 나오는 영단어의 뜻을 떠올린 뒤, 정답을 보고 스스로 채점합니다.':'영단어를 보고 알맞은 뜻을 고릅니다.')+'</p>'+
+    '<div class="field"><label>방식</label><div class="chips" id="qM">'+
+      '<button class="chip'+(Q.mode==='recall'?' on':'')+'" data-v="recall">뜻 떠올리기</button>'+
+      (canChoice?'<button class="chip'+(Q.mode==='choice'?' on':'')+'" data-v="choice">4지선다</button>':'')+'</div></div>'+
     '<div class="field"><label>문제 수</label><div class="chips" id="qN">'+
       [10,20,0].map(function(n){return '<button class="chip'+(Q.n===n?' on':'')+'" data-v="'+n+'">'+(n||'전체')+'</button>'}).join('')+'</div></div>'+
     '<div class="field"><label>범위</label><div class="chips" id="qF">'+
       [['all','전체'],['todo','아직 못 외운 단어'],['hard','헷갈리는 단어']].map(function(o){return '<button class="chip'+(Q.f===o[0]?' on':'')+'" data-v="'+o[0]+'">'+o[1]+' ('+pick(o[0]).length+')</button>'}).join('')+'</div></div>'+
     '<button class="btn primary" id="qStart" style="width:100%">시작</button></div>';
+  $('qM').onclick=function(e){var b=e.target.closest('.chip');if(b){Q.mode=b.dataset.v;quizSetup()}};
   $('qN').onclick=function(e){var b=e.target.closest('.chip');if(b){Q.n=+b.dataset.v;quizSetup()}};
   $('qF').onclick=function(e){var b=e.target.closest('.chip');if(b){Q.f=b.dataset.v;quizSetup()}};
   $('qStart').onclick=function(){
@@ -361,15 +367,31 @@ function quizSetup(){
     quizStart((Q.n?pool.slice(0,Q.n):pool).map(function(x){return keyOf(x.w)}));
   };
 }
-function quizStart(keys){Q.qs=keys;Q.i=0;Q.score=0;Q.wrong=[];quizAsk()}
+function quizStart(keys){Q.qs=keys;Q.i=0;Q.score=0;Q.wrong=[];Q.active=true;quizAsk()}
 function quizAsk(){
   var x=db.words[Q.qs[Q.i]];
   var seen={}; seen[x.m]=1;
   var others=shuffle(all()).filter(function(y){if(seen[y.m])return false;seen[y.m]=1;return true}).slice(0,3).map(function(y){return y.m});
-  Q.opts=shuffle([x.m].concat(others)); Q.picked=null; quizRender();
+  Q.opts=shuffle([x.m].concat(others)); Q.picked=null; Q.shown=false; quizRender();
 }
 function quizRender(){
   var x=db.words[Q.qs[Q.i]], done=Q.picked!==null;
+  if(Q.mode==='recall'){
+    $('quizBody').innerHTML='<div class="bar"><i style="width:'+(Q.i/Q.qs.length*100)+'%"></i></div>'+
+      '<div class="flash" id="qFlash" tabindex="0" role="button" aria-label="정답 보기">'+
+      '<span class="count">'+(Q.i+1)+' / '+Q.qs.length+'</span>'+
+      '<button class="speak" id="qSpk" aria-label="발음 듣기">🔊</button>'+
+      '<div class="word">'+esc(x.w)+'</div>'+
+      (Q.shown?'<div class="meaning">'+esc(x.m)+'</div>'+(x.e?'<div class="example">'+exHtml(x)+'</div>':''):
+        '<div class="hint">뜻을 떠올린 뒤 눌러서 확인 (Space)</div>')+
+      '</div>'+
+      (Q.shown?'<div class="row"><button class="btn bad" id="qNo">틀렸어요 ←</button><button class="btn primary" id="qYes">맞았어요 →</button></div>':
+        '<div class="row"><button class="btn" id="qShow">정답 보기</button></div>');
+    $('qFlash').onclick=function(e){if(e.target.id==='qSpk'){speak(x.w);return} quizShow()};
+    if(Q.shown){$('qNo').onclick=function(){quizGrade(false)};$('qYes').onclick=function(){quizGrade(true)}}
+    else $('qShow').onclick=quizShow;
+    return;
+  }
   $('quizBody').innerHTML='<div class="bar"><i style="width:'+(Q.i/Q.qs.length*100)+'%"></i></div>'+
     '<div class="panel"><div class="small muted">'+(Q.i+1)+' / '+Q.qs.length+'</div>'+
     '<div class="word" style="margin-top:6px">'+esc(x.w)+'</div>'+
@@ -389,9 +411,17 @@ function quizPick(i){
   Q.picked=i; if(good)Q.score++; else Q.wrong.push(k);
   mark(x,good); quizRender();
 }
-function quizNext(){
-  if(Q.picked===null) return;
+function quizShow(){ if(!Q.active||Q.shown) return; Q.shown=true; quizRender() }
+function quizGrade(good){
+  if(!Q.active) return;
+  if(!Q.shown){quizShow();return}
+  var k=Q.qs[Q.i]; if(good)Q.score++; else Q.wrong.push(k);
+  mark(db.words[k],good); quizAdvance();
+}
+function quizNext(){ if(Q.picked!==null) quizAdvance() }
+function quizAdvance(){
   Q.i++; if(Q.i<Q.qs.length){quizAsk();return}
+  Q.active=false;
   var el=$('quizBody');
   el.innerHTML='<div class="panel"><div style="text-align:center"><div class="score">'+Q.score+' / '+Q.qs.length+'</div>'+
     '<p class="muted">'+(Q.wrong.length?'틀린 단어 '+Q.wrong.length+'개는 “헷갈리는 단어”에 들어갔습니다.':'전부 맞혔습니다!')+'</p></div>'+
@@ -486,7 +516,11 @@ document.addEventListener('keydown',function(e){
     if(e.key===' '||e.key==='Enter'){e.preventDefault();flip()}
     else if(e.key==='ArrowRight') answer(true);
     else if(e.key==='ArrowLeft') answer(false);
-  } else if(tab==='quiz'&&Q.qs.length&&Q.i<Q.qs.length&&document.querySelector('.opt')){
+  } else if(tab==='quiz'&&Q.active&&Q.mode==='recall'){
+    if(e.key===' '||e.key==='Enter'){e.preventDefault();quizShow()}
+    else if(e.key==='ArrowRight') quizGrade(true);
+    else if(e.key==='ArrowLeft') quizGrade(false);
+  } else if(tab==='quiz'&&Q.active){
     if(/^[1-4]$/.test(e.key)) quizPick(+e.key-1);
     else if(e.key==='Enter'){e.preventDefault();quizNext()}
   }
