@@ -35,6 +35,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,.flash:focus-vis
 .btn{border:1px solid var(--line); background:var(--card); border-radius:10px; padding:10px 16px; font-weight:600}
 .btn.primary{background:var(--accent); border-color:var(--accent); color:var(--card)}
 .btn.bad{color:var(--bad); border-color:var(--bad)}
+.btn:disabled{opacity:.4; cursor:default}
 .btn.small{padding:6px 10px; font-size:13px; font-weight:500}
 .chips{display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px}
 .chip{border:1px solid var(--line); background:var(--card); border-radius:999px; padding:6px 12px; font-size:13px; color:var(--muted)}
@@ -296,7 +297,7 @@ function show(t){
 document.querySelector('nav').addEventListener('click',function(e){var b=e.target.closest('button');if(b)show(b.dataset.tab)});
 
 /* ---------- 암기 ---------- */
-var S={f:'all',queue:[],total:0,flipped:false};
+var S={f:'all',list:[],i:0,flipped:false};
 $('studyFilter').addEventListener('click',function(e){
   var b=e.target.closest('.chip'); if(!b) return;
   S.f=b.dataset.f;
@@ -304,40 +305,44 @@ $('studyFilter').addEventListener('click',function(e){
   startStudy();
 });
 function startStudy(){
-  S.queue=shuffle(pick(S.f)).sort(function(a,b){return a.box-b.box}).map(function(x){return keyOf(x.w)});
-  S.total=S.queue.length; S.flipped=false; renderStudy();
+  S.list=shuffle(pick(S.f)).sort(function(a,b){return a.box-b.box}).map(function(x){return keyOf(x.w)});
+  S.i=0; S.flipped=false; renderStudy();
 }
 function renderStudy(){
   var el=$('studyBody');
   if(!all().length){el.innerHTML='<div class="panel muted">단어가 없습니다. <b>단어장</b> 탭에서 추가해 주세요.</div>';return}
-  if(!S.total){el.innerHTML='<div class="panel muted">이 조건에 해당하는 단어가 없습니다. 👍</div>';return}
-  if(!S.queue.length){
-    el.innerHTML='<div class="panel" style="text-align:center"><div class="score">끝!</div><p class="muted">'+S.total+'개 단어를 모두 확인했습니다.</p>'+
+  if(!S.list.length){el.innerHTML='<div class="panel muted">이 조건에 해당하는 단어가 없습니다. 👍</div>';return}
+  if(S.i>=S.list.length){
+    el.innerHTML='<div class="panel" style="text-align:center"><div class="score">끝!</div><p class="muted">'+S.list.length+'개 단어를 모두 봤습니다.</p>'+
       '<div class="row"><button class="btn" id="sAgain">다시 하기</button><button class="btn primary" id="sQuiz">퀴즈 보기</button></div></div>';
     $('sAgain').onclick=startStudy; $('sQuiz').onclick=function(){show('quiz')};
     return;
   }
-  var x=db.words[S.queue[0]];
+  var x=db.words[S.list[S.i]];
+  if(!x){S.list.splice(S.i,1);renderStudy();return}
+  var last=S.i===S.list.length-1;
   el.innerHTML='<div class="flash" id="flash" tabindex="0" role="button" aria-label="카드 뒤집기">'+
-    '<span class="count">'+(S.total-S.queue.length+1)+' / '+S.total+'</span>'+
+    '<span class="count">'+(S.i+1)+' / '+S.list.length+'</span>'+
     '<button class="speak" id="spk" aria-label="발음 듣기">🔊</button>'+
     '<div class="word">'+esc(x.w)+'</div>'+
     (S.flipped?'<div class="meaning">'+esc(x.m)+'</div>'+(x.e?'<div class="example">'+exHtml(x)+'</div>':''):
-      '<div class="hint">눌러서 뜻 확인 (Space)</div>')+
+      '<div class="hint">눌러서 뜻 확인 (Space) · 넘기기 (← →)</div>')+
     '</div>'+
-    (S.flipped?'<div class="row"><button class="btn bad" id="sNo">모르겠어요 ←</button><button class="btn primary" id="sYes">알아요 →</button></div>':
-      '<div class="row"><button class="btn" id="sFlip">뜻 보기</button></div>');
+    '<div class="row">'+
+      '<button class="btn" id="sPrev"'+(S.i?'':' disabled')+'>← 이전</button>'+
+      '<button class="btn" id="sFlip">'+(S.flipped?'뜻 가리기':'뜻 보기')+'</button>'+
+      '<button class="btn primary" id="sNext">'+(last?'끝 →':'다음 →')+'</button>'+
+    '</div>';
   $('flash').onclick=function(e){if(e.target.id==='spk'){speak(x.w);return} flip()};
-  if(S.flipped){$('sNo').onclick=function(){answer(false)};$('sYes').onclick=function(){answer(true)}}
-  else $('sFlip').onclick=flip;
+  $('sPrev').onclick=function(){go(-1)};
+  $('sFlip').onclick=flip;
+  $('sNext').onclick=function(){go(1)};
 }
-function flip(){ if(!S.queue.length) return; S.flipped=!S.flipped; renderStudy() }
-function answer(good){
-  if(!S.queue.length) return;
-  if(!S.flipped){flip();return}
-  var k=S.queue.shift(); mark(db.words[k],good);
-  if(!good) S.queue.splice(Math.min(S.queue.length,3),0,k); // 모르는 단어는 조금 뒤에 다시
-  S.flipped=false; renderStudy();
+function flip(){ if(S.i>=S.list.length) return; S.flipped=!S.flipped; renderStudy() }
+function go(d){
+  if(S.i>=S.list.length) return;
+  var n=S.i+d; if(n<0) return;
+  S.i=n; S.flipped=false; renderStudy();
 }
 
 /* ---------- 퀴즈 ---------- */
@@ -538,8 +543,8 @@ document.addEventListener('keydown',function(e){
   var t=e.target.tagName; if(t==='INPUT'||t==='TEXTAREA'||e.metaKey||e.ctrlKey||e.altKey) return;
   if(tab==='study'){
     if(e.key===' '||e.key==='Enter'){e.preventDefault();flip()}
-    else if(e.key==='ArrowRight') answer(true);
-    else if(e.key==='ArrowLeft') answer(false);
+    else if(e.key==='ArrowRight') go(1);
+    else if(e.key==='ArrowLeft') go(-1);
   } else if(tab==='quiz'&&Q.active&&Q.mode==='recall'){
     if(e.key===' '||e.key==='Enter'){e.preventDefault();quizShow()}
     else if(e.key==='ArrowRight') quizGrade(true);
